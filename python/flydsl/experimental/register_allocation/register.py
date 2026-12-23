@@ -73,7 +73,9 @@ class RegisterClass:
         if not isinstance(registers, slice):
             registers = slice(registers, registers + 1)
         if registers.start is None or registers.stop is None or registers.step is not None:
-            raise ValueError("a register range takes a start and a stop, and no step")
+            raise ValueError(
+                "a register range takes a start and a stop, and no step. fix: write the range as [start:stop]"
+            )
         start, stop = registers.start, registers.stop
 
         def place(value):
@@ -84,7 +86,11 @@ class RegisterClass:
             bits = ty.element_type.width * prod(ty.shape) if isinstance(ty, ir.VectorType) else ty.width
             capacity = (stop - start) * self.register_bits
             if bits > capacity:
-                raise ValueError(f"{self.name}[{start}:{stop}] holds {capacity} bits, but the value has {bits}")
+                needed = -(-bits // self.register_bits)
+                raise ValueError(
+                    f"{self.name}[{start}:{stop}] holds {capacity} bits, but the value has {bits}. "
+                    f"fix: write a range of at least {needed} registers, {self.name}[{start}:{start + needed}]"
+                )
             return register_value(value, self, start_idx=start)
 
         return place
@@ -117,7 +123,10 @@ class RegisterAllocator(Arena):
 
         bits = register_class.register_bits
         if bits % 8:
-            raise ValueError("RegisterAllocator requires byte-addressable register class members")
+            raise ValueError(
+                "RegisterAllocator requires byte-addressable register class members. "
+                "fix: use a register class whose registers are a whole number of bytes, such as VGPR32"
+            )
         self.register_class = register_class
         self.start_idx = start_idx
         self._register_bytes = bits // 8
@@ -126,7 +135,10 @@ class RegisterAllocator(Arena):
     @property
     def base_ptr(self):
         """Not available: each allocation has its own pointer."""
-        raise RuntimeError("RegisterAllocator creates an independent pointer for each allocation")
+        raise RuntimeError(
+            "RegisterAllocator creates an independent pointer for each allocation. "
+            "fix: use the storage that allocate() returns for the allocation"
+        )
 
     @dsl_loc_tracing
     def allocate(self, storable_or_int, alignment=None):
@@ -224,7 +236,10 @@ def register_place(
     if not hasattr(value.type, "address_space") or not is_generic_address_space(
         value.type.address_space, fly.AddressSpace.Register
     ):
-        raise ValueError("register_place requires a register-memory pointer or tensor")
+        raise ValueError(
+            "register_place requires a register-memory pointer or tensor. "
+            "fix: pass register memory, such as a fragment or the storage that RegisterAllocator.allocate returns"
+        )
     fly.register_place(value, register_class=register_class.ir_attr(), start_idx=start_idx)
 
 
